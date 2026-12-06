@@ -14,6 +14,12 @@
 
 完成定義（Definition of Done）：一位 OWNER 與一位 TENANT 能在系統內，從刊登/登需求 → 被配對 → 預約看房 → 建立案件 → 推進至結案，全程 off-chain 可跑通且有驗證證據。
 
+## 全局定位（對照 `docs/開發規劃書.md` Gate Roadmap，2026-12-06 整理）
+
+- **已完成**：第一階段（2026-04）、Gate 1A 角色憑證啟用、Gate 1B 權限切換（PR #69，2026-06-23 合併）。
+- **本錨點 S1–S4**：進 Gate 2 之前，先把租屋主線 off-chain 媒合閉環跑通（方案 A）。開發規劃書未明載 S1–S4 與 Gate 的對應，此為依現況整理的理解。
+- **S4 完成後**：依 Gate Roadmap 進 Gate 2 Property On-chain → Gate 3 Agency → Gate 4 Case On-chain → Gate 5 Stake → Gate 6 Production Readiness。
+
 ---
 
 ## 🧱 底層 Table 治理（最高約束，每個階段都必須先過這關）
@@ -48,6 +54,7 @@
 - [x] `/rent/:id` 詳情頁可由登入者發起預約看房，預約綁 `property`（單數表）/ 租屋刊登（`RentDetailPage` 預約區塊 + `appointmentApi`）。
 - [x] 屋主端可看到並確認/取消該物件的預約（`MyPropertiesPage` + `PropertyAppointments` 元件）。
 - [x] 預約狀態與既有狀態機一致（PENDING→CONFIRMED→VIEWED→INTERESTED，任意→CANCELLED）。
+- [ ] 手動驗證前置：正常註冊需走 Email OTP → 手機 OTP → KYC 證件 → 綁錢包，再申請並啟用 OWNER/TENANT 憑證，現有 demo 屋主也無法登入。規劃建立 dev-only seed：兩個可登入測試帳號（OWNER、TENANT，憑證已啟用）＋一筆 ACTIVE 租屋刊登，並一併修正 `infra/init/15-demo-properties.sql` 執行順序 bug。開工前先確認：(a) 測試帳號能否以 `POST /api/auth/login` 密碼登入；(b) 直接寫入 `user_credentials` 是否足以通過 Gate 1B 檢查、不需鏈上 mint。
 
 **驗證事項**
 - [x] `go test ./...` PASS（含 appointment service 7 測試）、`go build`、`gofmt` 乾淨。
@@ -59,6 +66,7 @@
 ### 階段 S2：雙向配對查詢　狀態：[ ]
 
 **目標事項**
+- [ ] 開工前置：table 治理判定 `listing_rent_details`（掛舊 `listings`）與 `rental_listing` 何者為租屋刊登主表、另一張是否 legacy 退場。需求側配對欄位已由 `infra/init/13-tenant-requirement-matching.sql` 建好（坪數、房數、衛浴、最短租期、開伙等 + `tenant_requirement_districts`），主要工作是 query 與畫面。
 - [ ] 需求側：`/requirements/:id` 或我的需求頁顯示「符合的物件」清單。
 - [ ] 物件側：物件頁顯示「符合的租客需求」清單。
 - [ ] 配對條件用已對齊欄位：租金、坪數、房數、衛浴、希望區域、傢俱設備需求。
@@ -89,13 +97,21 @@
 **目標事項**
 - [ ] 完整跑一遍：KYC → 角色啟用 → 物件刊登 → 登需求 → 配對 → 預約 → 案件 → 結案。
 - [ ] 補齊/修正 `docs/開發規劃書.md`、`docs/database/relational-database-spec.*` 與本主線相關規格。
-- [ ] 補齊缺失的上位文件漂移（例如 gate roadmap spec 路徑失效問題）。
+- [ ] 補齊缺失的上位文件漂移：`docs/開發規劃書.md` 仍寫 Gate 1B 未啟用、property 模組非主線；`docs/superpowers/specs/2026-04-22-platform-mainline-gate-roadmap-design.md` 不存在；`docs/database/relational-database-spec.*` 不存在。
 
 **驗證事項**
 - [ ] 全鏈路手動跑通，留存證據（截圖/操作紀錄）。
 - [ ] `go test ./...` + `npm run lint` + `npm run build` 全 PASS。
 - [ ] `git diff --check`、文件與實作一致、無未完成標記與舊名漂移。
 - [ ] dev_log 完整記錄各階段決策與驗證。
+
+---
+
+## 支線事項（不擋主線）
+
+- [ ] 本機 `main` 有未 push 的 commit；push 前須先 `venom unbootstrap` 並確認無猛毒受管區塊（forbidden 地板 `rule-symbiote-release-001`），且本 repo 慣例走 PR。
+- [ ] 12 個 dependabot PR（#81–#92）待處理；tailwind 3→4、setup-go／setup-node 為大版本，需個別評估。
+- [ ] `go-service/internal/bootstrap/router.go` 的 CORS `localhost:5174` 留在本機未提交（使用者決定暫留）。
 
 ---
 
@@ -108,7 +124,7 @@
 | S3 案件狀態機 | [ ] 未開始 | — | — |
 | S4 端到端 + 文件 | [ ] 未開始 | — | — |
 
-**目前指針**：S1 收尾 —— 跑手動端到端（先備齊 OWNER/TENANT 憑證與物件資料）；勾完 S1 後進 S2，S2 開工前先解 `listing_rent_details` vs `rental_listing` 的 table 治理問題。
+**目前指針**：S1 收尾 —— ① 確認測試帳號可行性（密碼登入、憑證直寫）→ ② 建 dev seed 並修 demo seed bug → ③ 跑手動端到端。勾完 S1 後進 S2，S2 開工前先解 `listing_rent_details` vs `rental_listing` 的 table 治理問題。
 
 ---
 
@@ -118,3 +134,4 @@
 - 2026-06-10：S1 程式碼完成（subagent-driven，10 commits）。`listing_appointments` 改 property-based、新 `appointment` 模組（service+dto+handler，7 單元測試）、退場舊 listing 預約接線、前端租客/屋主預約 UI。後端 build/test/gofmt + 前端 lint/build 全綠。手動 e2e 待使用者跑；未 push。
 - 2026-06-23（補記）：S1 經 PR #79 合併 main；同日 `15a5a09e` 將 `listing_appointments` rename 為 `viewing_appointments`。另合併 PR #62（`property`/`rental_listing`/`sale_listing` 新 schema）與 PR #69（Gate 1B 憑證閘）。錨點當時未同步。
 - 2026-12-06：同步錨點至現況——S1 標為已合併、table 評估改用現行表名、標出 S1 手動 e2e 前置條件與 S2 開工前的 `listing_rent_details`/`rental_listing` 平行表問題。S2–S4 仍未開始。治理依據維持 `Project_Rules.md`（撤回 2026-06-27 改指 `AGENTS.md` 投影的變更，原因見 `dev_log/2026-12-06.md`）。
+- 2026-12-06（規劃）：寫入全局定位（對照 Gate Roadmap）、S1 手動驗證前置任務（dev seed 測試帳號 + 修 demo seed）、S2 開工前置、S4 具體文件漂移清單、支線事項，並細化目前指針。
