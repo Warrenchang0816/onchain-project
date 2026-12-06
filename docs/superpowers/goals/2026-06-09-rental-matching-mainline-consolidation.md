@@ -27,8 +27,11 @@
 4. 每個階段的 table 決策需在本錨點與該階段 spec 內寫明「複用 / 擴欄 / 新建」與理由，並同步更新 `docs/database/relational-database-spec.*`。
 
 **各階段預先 table 評估（待實作時驗證後定案）：**
-- **S1 預約看房**：已有 `listing_appointments` 為「預約/看房」主表 → **複用**，將其參照從舊 `listings` 重新指向 `properties` / 租屋刊登；**不得**新開 `rent_appointments`。
-- **S2 配對**：配對是對既有表（`properties`/`listing_rent_details` × `tenant_requirements`/`tenant_requirement_districts`）的 **query**，**預設不建任何新表**；若需結果快取，僅建 derived 表並標明。
+
+> 2026-12-06 表名同步：PR #62（物件生命週期）後物件主表為單數 `property`，租屋刊登為 `rental_listing`（`property_id → property(id)`）；舊 `properties` 已 rename 為 `customer`；`listing_appointments` 已 rename 為 `viewing_appointments`（commit `15a5a09e`）。以下以現行表名為準。
+
+- **S1 預約看房**（已定案）：複用預約主表（現名 `viewing_appointments`），`property_id → property(id)`，`listing_id` 已移除；**未**新開 `rent_appointments`。
+- **S2 配對**：配對是對既有表（`property`/`rental_listing` × `tenant_requirements`/`tenant_requirement_districts`）的 **query**，**預設不建任何新表**；若需結果快取，僅建 derived 表並標明。**開工前必過**：`listing_rent_details`（仍掛舊 `listings`）與 `rental_listing` 疑似同類資料平行兩表，需先判定哪張是租屋刊登主表、另一張是否 legacy 退場。
 - **S3 案件**：「案件」為全新資料類別 → 建**單一** `cases` base table，**租屋與買賣共用同一張**（以 type 區分），對齊架構定稿統一狀態機；不得拆 `rent_cases` / `sale_cases`。
 
 ---
@@ -38,7 +41,7 @@
 > 進度標記：`[ ]` 未開始 ｜ `[~]` 進行中 ｜ `[x]` 完成（附驗證證據連結/commit）
 > 每階段一律走：feature branch（先問使用者）→ spec → plan → TDD 實作 → 驗證 → dev_log → 繁中總結。
 
-### 階段 S1：預約看房接通新租屋物件　狀態：[~]（程式碼完成且自動驗證通過；手動端到端待跑）
+### 階段 S1：預約看房接通新租屋物件　狀態：[~]（已於 2026-06-23 經 PR #79 合併 main；手動端到端待跑）
 
 **目標事項**
 - [x] 調查確認 `listing_appointments` 綁舊 `listings`、新 `/rent/:id` 無預約 UI → 屬「接線」非修復。
@@ -49,7 +52,7 @@
 **驗證事項**
 - [x] `go test ./...` PASS（含 appointment service 7 測試）、`go build`、`gofmt` 乾淨。
 - [x] `npm run lint` + `npm run build` 0 errors。
-- [ ] 手動端到端：TENANT 在 `/rent/:id` 預約 → OWNER 端看到並確認（**待使用者於 running env 驗證**）。
+- [ ] 手動端到端：TENANT 在 `/rent/:id` 預約 → OWNER 端看到並確認（**待使用者於 running env 驗證**）。前置：Gate 1B（PR #69）後刊登需 OWNER、預約需 TENANT 憑證已啟用；全新 volume 的 demo 物件因 `infra/init/15-demo-properties.sql` 執行順序 bug 為 0 筆（見 `dev_log/2026-06-11.md`），需先修 seed 或手動建物件。
 - [x] 無孤兒舊表參照：退場舊 `listing` 預約 handler/service/route 與 `ListingDetailPage` 預約 UI、`listingApi` 失效函式。
 - [x] table 決策符合治理（複用 `listing_appointments`、加 `property_id`、唯一索引排除 CANCELLED）；`docs/database/relational-database-spec.md` 不存在，已記註待補。
 
@@ -100,12 +103,12 @@
 
 | 階段 | 狀態 | 最近更新 | 證據 |
 |------|------|----------|------|
-| S1 預約看房接通 | [~] 程式碼完成、自動驗證綠；手動 e2e 待跑 | 2026-06-10 | commits `1da4308`..`61971bd`（branch feat/rent-appointment-wiring）|
+| S1 預約看房接通 | [~] 已合併 main；手動 e2e 待跑 | 2026-12-06 | PR #79 merge `610c2c61`（2026-06-23）；改名 `viewing_appointments` `15a5a09e` |
 | S2 雙向配對 | [ ] 未開始 | — | — |
 | S3 案件狀態機 | [ ] 未開始 | — | — |
 | S4 端到端 + 文件 | [ ] 未開始 | — | — |
 
-**目前指針**：S1 收尾（待使用者跑手動端到端 + 決定 push/PR）；之後進 S2 雙向配對。
+**目前指針**：S1 收尾 —— 跑手動端到端（先備齊 OWNER/TENANT 憑證與物件資料）；勾完 S1 後進 S2，S2 開工前先解 `listing_rent_details` vs `rental_listing` 的 table 治理問題。
 
 ---
 
@@ -113,3 +116,5 @@
 
 - 2026-06-09：建立錨點；方案 A 與 S1–S4 切分經使用者核可；加入底層 table 治理為最高約束。錨點置於 `docs/superpowers/goals/`（`/docs/*` ignore 下唯一被追蹤的可放路徑）。
 - 2026-06-10：S1 程式碼完成（subagent-driven，10 commits）。`listing_appointments` 改 property-based、新 `appointment` 模組（service+dto+handler，7 單元測試）、退場舊 listing 預約接線、前端租客/屋主預約 UI。後端 build/test/gofmt + 前端 lint/build 全綠。手動 e2e 待使用者跑；未 push。
+- 2026-06-23（補記）：S1 經 PR #79 合併 main；同日 `15a5a09e` 將 `listing_appointments` rename 為 `viewing_appointments`。另合併 PR #62（`property`/`rental_listing`/`sale_listing` 新 schema）與 PR #69（Gate 1B 憑證閘）。錨點當時未同步。
+- 2026-12-06：同步錨點至現況——S1 標為已合併、table 評估改用現行表名、標出 S1 手動 e2e 前置條件與 S2 開工前的 `listing_rent_details`/`rental_listing` 平行表問題。S2–S4 仍未開始。治理依據維持 `Project_Rules.md`（撤回 2026-06-27 改指 `AGENTS.md` 投影的變更，原因見 `dev_log/2026-12-06.md`）。
